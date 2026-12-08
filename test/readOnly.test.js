@@ -29,7 +29,11 @@ function fixture({ identity = { organization_id: orgId, user_id: userId }, sandb
     if (url.pathname === '/services/oauth2/token') body = { instance_url: instance, access_token: 'mock-token' };
     else if (url.pathname === '/services/oauth2/userinfo') body = identity;
     else if (url.searchParams.get('q') === 'SELECT Id, IsSandbox FROM Organization LIMIT 1') body = { records: [{ Id: orgId, IsSandbox: sandbox }] };
-    else if (url.pathname.endsWith('/describe')) body = { name, queryable: true, fields: [{ name: 'Id', type: 'id' }, { name: 'Name', type: 'string' }, { name: 'Hidden__c', type: 'string' }] };
+    else if (url.pathname.endsWith('/describe')) body = { name, queryable: true, fields: [
+      { name: 'Id', label: 'Record ID', type: 'id', nillable: false },
+      { name: 'Name', label: 'Record Name', type: 'string', nillable: false },
+      { name: 'Hidden__c', label: 'Record Secret', type: 'string' },
+    ] };
     else { assert.equal(url.searchParams.get('q'), 'SELECT Id, Name FROM Example__c LIMIT 25'); body = { records, done: true }; }
     return new Response(JSON.stringify(body), { status: 200 });
   };
@@ -78,6 +82,22 @@ test('describe only returns approved fields', async () => {
   const { fetcher } = fixture();
   const value = await read(policy, validateRequest(policy, 'salesforce_describe_object', { objectName: name }), credentials, fetcher);
   assert.deepEqual(value.fields.map(f => f.name), ['Id', 'Name']);
+  assert.equal(value.fields[0].nillable, false);
+});
+test('targeted describe matches labels and API names within the allowlist', async () => {
+  const { fetcher } = fixture();
+  const lookup = (fieldSearch, limit) => read(policy, validateRequest(policy, 'salesforce_describe_object', { objectName: name, fieldSearch, limit }), credentials, fetcher);
+  const byLabel = await lookup('  RECORD ', 1);
+  assert.deepEqual(byLabel, { objectName: name, fields: [{ name: 'Id', label: 'Record ID', type: 'id' }], hasMore: true });
+  assert.deepEqual((await lookup('name')).fields.map(f => f.name), ['Name']);
+  assert.deepEqual(await lookup('secret'), { objectName: name, fields: [], hasMore: false });
+  assert.equal((await lookup('record')).hasMore, false);
+});
+test('targeted describe rejects invalid filters and limits', () => {
+  const validate = input => validateRequest(policy, 'salesforce_describe_object', { objectName: name, ...input });
+  for (const input of [{ fieldSearch: ' ' }, { fieldSearch: 1 }, { fieldSearch: 'x'.repeat(81) }, { limit: 1 }, { fieldSearch: 'id', limit: 26 }, { fieldSearch: 'id', limit: 1.5 }]) {
+    assert.throws(() => validate(input));
+  }
 });
 test('oversized result is rejected instead of leaking partial content', () => {
   assert.throws(() => resultText({ value: 'x'.repeat(65536) }));
