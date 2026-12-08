@@ -4,6 +4,10 @@ Not approved for deployment. Build and tests have not yet been run; no live Sale
 
 The default entry point now exposes three limited read-only tools: object API-name search, approved-field describe and simple bounded record samples. The remaining upstream tools are still present in source for reference but not registered. Aggregate/SOSL, raw filters/order, relationship paths and Apex/log access are deferred until separately implemented and reviewed. A narrow REST adapter deliberately avoids passing a general-purpose authenticated Salesforce connection to the tool layer. It checks the token origin, authenticated user and org, and `Organization.IsSandbox` before exposing results. No generic API or write interface exists in this entry point.
 
+## Find a field without listing the entire object
+
+Pass `fieldSearch` to `salesforce_describe_object` for a case-insensitive substring match against approved field API names and labels. For example, use `{"objectName":"sitetracker__Project__c","fieldSearch":"status"}` to return just matching names, labels and types. The default limit is 10 and can be set from 1 to 25. If `hasMore` is true, use a more specific search term. Pass only `objectName` for the existing full describe of approved fields.
+
 ## Operator configuration (only after S02 verification)
 
 Use company-approved secret storage and runtime injection; do not commit secrets or include them in image builds. Required settings (names only):

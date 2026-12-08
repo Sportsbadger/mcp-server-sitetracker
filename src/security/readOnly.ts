@@ -50,11 +50,14 @@ const schema = (properties: JsonObject, required: string[]) => ({ type: 'object'
 const text = { type: 'string' };
 export const tools = [
   { name: 'salesforce_search_objects', description: 'Find approved Salesforce object API names.', inputSchema: schema({ searchPattern: text }, ['searchPattern']), annotations: { readOnlyHint: true } },
-  { name: 'salesforce_describe_object', description: 'Describe explicitly approved fields on an approved object.', inputSchema: schema({ objectName: text }, ['objectName']), annotations: { readOnlyHint: true } },
+  { name: 'salesforce_describe_object', description: 'Describe approved fields. Use fieldSearch to find fields by API name or label and return compact results.', inputSchema: schema({ objectName: text, fieldSearch: { type: 'string', minLength: 1, maxLength: 80 }, limit: { type: 'integer', minimum: 1, maximum: 25 } }, ['objectName']), annotations: { readOnlyHint: true } },
   { name: 'salesforce_query_records', description: 'Read a bounded sample of approved direct fields. Filters, ordering, relationships and arbitrary query text are not supported in this release.', inputSchema: schema({ objectName: text, fields: { type: 'array', items: text, minItems: 1, maxItems: 25 }, limit: { type: 'integer', minimum: 1, maximum: 100 } }, ['objectName', 'fields']), annotations: { readOnlyHint: true } },
 ];
 
-type Request = { kind: 'search'; pattern: string } | { kind: 'describe'; name: string } | { kind: 'query'; name: string; fields: string[]; limit: number };
+type Request =
+  | { kind: 'search'; pattern: string }
+  | { kind: 'describe'; name: string; lookup?: { pattern: string; limit: number } }
+  | { kind: 'query'; name: string; fields: string[]; limit: number };
 export function validateRequest(policy: Policy, name: string, input: unknown): Request {
   if (!tools.some(t => t.name === name)) return fail();
   const args = object(input);
@@ -68,8 +71,16 @@ export function validateRequest(policy: Policy, name: string, input: unknown): R
   const allowed = policy.objects.get(nameOfObject);
   if (!allowed) return fail();
   if (name === 'salesforce_describe_object') {
-    keys(args, ['objectName']);
-    return { kind: 'describe', name: nameOfObject };
+    keys(args, ['objectName', 'fieldSearch', 'limit']);
+    if (args.fieldSearch === undefined && args.limit === undefined) {
+      return { kind: 'describe', name: nameOfObject };
+    }
+    const search = string(args.fieldSearch);
+    const pattern = search.trim().toLowerCase();
+    const limit = args.limit === undefined ? 10 : args.limit;
+    if (!pattern || search.length > 80 || typeof limit !== 'number' ||
+        !Number.isInteger(limit) || limit < 1 || limit > 25) return fail();
+    return { kind: 'describe', name: nameOfObject, lookup: { pattern, limit } };
   }
   keys(args, ['objectName', 'fields', 'limit']);
   const fields = args.fields;
@@ -130,6 +141,18 @@ export async function read(policy: Policy, request: Request, credentials: { clie
   if (describe.name !== request.name || !Array.isArray(describe.fields)) return fail();
   const visible = describe.fields.map(object).filter(f => typeof f.name === 'string' && allowed.has(f.name));
   if (request.kind === 'describe') {
+    if (request.lookup) {
+      const { pattern, limit } = request.lookup;
+      const matches = visible.filter(field =>
+        String(field.name).toLowerCase().includes(pattern) ||
+        (typeof field.label === 'string' && field.label.toLowerCase().includes(pattern))
+      );
+      return {
+        objectName: request.name,
+        fields: matches.slice(0, limit).map(field => ({ name: field.name, label: field.label, type: field.type })),
+        hasMore: matches.length > limit,
+      };
+    }
     return { objectName: request.name, fields: visible.map(f => ({ name: f.name, label: f.label, type: f.type, nillable: f.nillable })), scope: 'approved visible fields only' };
   }
   if (describe.queryable !== true || !request.fields.every(f => visible.some(v => v.name === f))) return fail();
