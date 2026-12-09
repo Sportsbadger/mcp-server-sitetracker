@@ -1,0 +1,42 @@
+# Sitetracker MCP handover
+
+Updated 9 December 2026. This is the running handover for the end-user product. Add a dated entry when scope, implementation, verification or deployment changes.
+
+## Product scope
+
+End users query Sitetracker records within their Salesforce permissions and the approved product scope. A later release may update specific fields on existing records when the signed-in user has the relevant verified assignment on the Project, Site or Enhanced Activity. The published tool surface is limited to named business record operations. Apex, Flows, metadata discovery, setup, arbitrary queries and generic API or data modification tools are out of scope.
+
+## Where we are
+
+| Item | Status |
+|---|---|
+| PR #1 baseline | Merged into `main` at `5e639dc`. Sandbox engineering prototype with a fixed integration user. |
+| PR #2 field lookup | Superseded by the records-only scope. The compact response principle carries forward to record queries. |
+| Project reads | First development slice exposes `sitetracker_list_projects` and `sitetracker_get_project`. Both return ID and name from the fixed Project object. List defaults to 10 rows, caps at 25, and returns a continuation ID when another page exists. |
+| Authentication | Sandbox pilot uses a securely provisioned access token for one Salesforce user per process. The server verifies the expected sandbox and user before querying Projects. End-user sign-in, token lifecycle and launch isolation remain to be implemented. |
+| Site and Enhanced Activity reads | Pending agreed user questions, verified object relationships and approved field projections. |
+| Record updates | Deferred until the role-to-action policy, record and field permissions, allowed transitions, atomic enforcement and audit requirements have been agreed and tested. |
+
+## First read slice
+
+The development build exposes compact Project reads under the Salesforce sharing of the token's user. Confirm whether the product needs narrower assignment-based read visibility before rollout. No assumption has been made about which Sitetracker role records would enforce that narrower policy.
+
+The pilot accepts `SITETRACKER_MODE=sandbox-read-only`, `SALESFORCE_CONNECTION_TYPE=Access_Token`, `SALESFORCE_INSTANCE_URL` (exact sandbox origin), `SITETRACKER_ORG_ID`, `SITETRACKER_USER_ID`, `SALESFORCE_API_VERSION` and `SALESFORCE_ACCESS_TOKEN`. Supply the token through the operator's approved secret provisioning. Never include tokens, real organisation IDs or Salesforce records in this handover.
+
+Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offline verification. For the Docker image, use a clean build context and a new tag. Verify that the compiled runtime includes the records-only entry point and its adapter. Before live sandbox testing, verify the token flow and identity endpoints with the approved Salesforce app and test users. Compare results for users with different sharing and field permissions. A missing or inaccessible Project should return the same empty detail result.
+
+## Next development decisions
+
+1. Agree the first useful Project questions and fields beyond ID and name. Define whether reads use Salesforce sharing alone or also need a Sitetracker assignment.
+2. Implement and verify per-user sign-in and token lifecycle for the intended client. Test against authorised sandbox identities with distinct access.
+3. Add Site and Enhanced Activity operations after confirming their relationships and record access rules.
+4. Define the first permitted update as an action with an exact target type, role, field, allowed value or transition and audit outcome. Include direct versus inherited assignments and the result when access changes before commit.
+
+## Progress log
+
+| Date | Update |
+|---|---|
+| 25 Nov 2026 | Published the sandbox baseline in PR #1. The owner confirmed the merge. |
+| 8 Dec 2026 | Opened draft PR #2 for targeted field lookup. Synthetic benchmark showed a smaller response for field search. |
+| 9 Dec 2026 | Recorded the end-user, records-only scope and assignment-based requirements for future updates. Started the first sandbox Project-read slice from the merged baseline. |
+| 9 Dec 2026 | TypeScript build and 10 offline tests passed, including validation, response projection, paging and rejection of a mismatched Salesforce identity. MCP stdio discovery and denial checks passed. Live sandbox and Docker verification are pending. |

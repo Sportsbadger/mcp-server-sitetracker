@@ -8,15 +8,15 @@ import { loadPolicy, read, resultText, tools, validateRequest, type Policy } fro
 // Runtime credentials and policy are provided by the operator, not the MCP client.
 // No dotenv loading: a stray local .env must not choose the organisation.
 let policy: Policy | undefined;
-const credentials = { clientId: process.env.SALESFORCE_CLIENT_ID ?? '', clientSecret: process.env.SALESFORCE_CLIENT_SECRET ?? '' };
+const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
-  if (!credentials.clientId || !credentials.clientSecret) throw new Error();
+  if (!accessToken || /\s/.test(accessToken)) throw new Error();
   policy = loadPolicy(process.env);
 } catch {
   console.error('Sitetracker MCP: configuration invalid; no tools enabled.');
 }
 
-const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.1.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.2.0' }, { capabilities: { tools: {} } });
 let active = false;
 const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied or unavailable.' }], isError: true });
 
@@ -29,9 +29,9 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   let outcome = 'denied';
   try {
     if (!policy || active) return denied();
-    const validated = validateRequest(policy, request.params.name, request.params.arguments);
+    const validated = validateRequest(request.params.name, request.params.arguments);
     active = acquired = true;
-    const value = await read(policy, validated, credentials);
+    const value = await read(policy, validated, accessToken);
     const text = resultText(value);
     outcome = 'allowed';
     return { content: [{ type: 'text' as const, text }], isError: false };
