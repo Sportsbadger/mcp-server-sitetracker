@@ -12,7 +12,7 @@ End users query Sitetracker records within their Salesforce permissions and the 
 |---|---|
 | PR #1 baseline | Merged into `main` at `5e639dc`. Sandbox engineering prototype with a fixed integration user. |
 | PR #2 field lookup | Superseded by the records-only scope. The compact response principle carries forward to record queries. |
-| Project reads | First development slice exposes `sitetracker_list_projects` and `sitetracker_get_project`. Both return ID and name from the fixed Project object. List defaults to 10 rows, caps at 25, and returns a continuation ID when another page exists. |
+| Project reads | `sitetracker_list_projects` and `sitetracker_get_project` return ID and name by default. Both accept up to 20 additional direct Project field API names. Salesforce field visibility governs access for the authenticated user. List defaults to 10 rows, caps at 25, and returns a continuation ID when another page exists. |
 | Authentication | Sandbox pilot uses a securely provisioned access token for one Salesforce user per process. The server verifies the expected sandbox and user before querying Projects. End-user sign-in, token lifecycle and launch isolation remain to be implemented. |
 | Site and Enhanced Activity reads | Pending agreed user questions, verified object relationships and approved field projections. |
 | Record updates | Deferred until the role-to-action policy, record and field permissions, allowed transitions, atomic enforcement and audit requirements have been agreed and tested. |
@@ -21,13 +21,15 @@ End users query Sitetracker records within their Salesforce permissions and the 
 
 The development build exposes compact Project reads under the Salesforce sharing of the token's user. Confirm whether the product needs narrower assignment-based read visibility before rollout. No assumption has been made about which Sitetracker role records would enforce that narrower policy.
 
+Use the optional `fields` argument for values needed to answer the user's question. For example, pass `{"fields":["Status__c"]}` to the list tool if that field exists in the sandbox. Salesforce field resolution runs internally under the user's token and the query uses that same token. Additional values appear in the response's `fields` object. A field that Salesforce does not expose to the current user, an invalid name or a Salesforce query denial rejects the request. A default Project read still returns ID and name without a describe call.
+
 The pilot accepts `SITETRACKER_MODE=sandbox-read-only`, `SALESFORCE_CONNECTION_TYPE=Access_Token`, `SALESFORCE_INSTANCE_URL` (exact sandbox origin), `SITETRACKER_ORG_ID`, `SITETRACKER_USER_ID`, `SALESFORCE_API_VERSION` and `SALESFORCE_ACCESS_TOKEN`. Supply the token through the operator's approved secret provisioning. Never include tokens, real organisation IDs or Salesforce records in this handover.
 
 Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offline verification. For the Docker image, use a clean build context and a new tag. Verify that the compiled runtime includes the records-only entry point and its adapter. Before live sandbox testing, verify the token flow and identity endpoints with the approved Salesforce app and test users. Compare results for users with different sharing and field permissions. A missing or inaccessible Project should return the same empty detail result.
 
 ## Next development decisions
 
-1. Agree the first useful Project questions and fields beyond ID and name. Define whether reads use Salesforce sharing alone or also need a Sitetracker assignment.
+1. Agree the first useful Project questions and verify field access with users who have different Salesforce permissions. Define whether reads also need a Sitetracker assignment.
 2. Implement and verify per-user sign-in and token lifecycle for the intended client. Test against authorised sandbox identities with distinct access.
 3. Add Site and Enhanced Activity operations after confirming their relationships and record access rules.
 4. Define the first permitted update as an action with an exact target type, role, field, allowed value or transition and audit outcome. Include direct versus inherited assignments and the result when access changes before commit.
@@ -40,3 +42,4 @@ Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offli
 | 8 Dec 2026 | Opened draft PR #2 for targeted field lookup. Synthetic benchmark showed a smaller response for field search. |
 | 9 Dec 2026 | Recorded the end-user, records-only scope and assignment-based requirements for future updates. Started the first sandbox Project-read slice from the merged baseline. |
 | 9 Dec 2026 | TypeScript build and 10 offline tests passed, including validation, response projection, paging and rejection of a mismatched Salesforce identity. MCP stdio discovery and denial checks passed. Live sandbox and Docker verification are pending. |
+| 9 Dec 2026 | Added optional Project fields governed by the authenticated user's Salesforce field visibility. Removed the fixed ID/name-only restriction for explicitly requested fields while retaining compact defaults. |

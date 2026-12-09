@@ -23,6 +23,8 @@ function fixture({
   identity = { organization_id: orgId, user_id: userId },
   sandbox = true,
   records = [{ Id: projectId, Name: 'Example', Hidden__c: 'excluded' }],
+  visibleFields = ['Id', 'Name'],
+  queryStatus = 200,
 } = {}) {
   const calls = [];
   const fetcher = async (url, init) => {
@@ -33,11 +35,17 @@ function fixture({
     const query = url.searchParams.get('q');
     calls.push(query ?? url.pathname);
     if (url.pathname === '/services/oauth2/userinfo') return Response.json(identity);
+    if (url.pathname === '/services/data/v62.0/sobjects/sitetracker__Project__c/describe') {
+      return Response.json({
+        name: 'sitetracker__Project__c', queryable: true,
+        fields: visibleFields.map(name => ({ name })),
+      });
+    }
     assert.equal(url.pathname, '/services/data/v62.0/query');
     if (query === 'SELECT Id, IsSandbox FROM Organization LIMIT 1') {
       return Response.json({ records: [{ Id: orgId, IsSandbox: sandbox }] });
     }
-    return Response.json({ records, done: true });
+    return Response.json({ records, done: true }, { status: queryStatus });
   };
   return { calls, run: request => read(policy, request, 'mock-token', fetcher) };
 }
@@ -56,10 +64,11 @@ test('only Project list and detail tools are exposed and dispatchable', () => {
     assert.throws(() => validateRequest(name, {}));
   }
   for (const args of [{ limit: 26 }, { limit: 1.5 }, { afterId: 'invalid' },
-    { fields: ['Name'] }, { objectName: 'User' }, { userId }]) {
+    { fields: ['Owner.Email'] }, { fields: ['Id, Name'] }, { fields: ['FIELDS(ALL)'] },
+    { fields: Array(21).fill('Name') }, { objectName: 'User' }, { userId }]) {
     assert.throws(() => list(args));
   }
-  assert.throws(() => validateRequest('sitetracker_get_project', { projectId, fields: ['Hidden__c'] }));
+  assert.throws(() => validateRequest('sitetracker_get_project', { projectId, fields: ['Owner.Email'] }));
 });
 
 test('list uses a fixed projection, a bounded page and a continuation value', async () => {
@@ -82,6 +91,34 @@ test('detail does not distinguish an absent record from an invisible one', async
   assert.equal(calls[2], `SELECT Id, Name FROM sitetracker__Project__c WHERE Id = '${projectId}' LIMIT 1`);
   await assert.rejects(fixture({ records: [{ Id: secondId, Name: 'Wrong project' }] }).run(detail()));
   assert.deepEqual(await fixture().run(detail()), { project: { id: projectId, name: 'Example' } });
+});
+
+test('list and detail project only the fields requested and visible to the Salesforce user', async () => {
+  const { calls, run } = fixture({
+    visibleFields: ['Id', 'Name', 'Status__c', 'Other__c'],
+    records: [{ Id: projectId, Name: 'Example', Status__c: null, Other__c: 'excluded' }],
+  });
+  const expected = { id: projectId, name: 'Example', fields: { Status__c: null } };
+  assert.deepEqual(await run(list({ fields: ['status__c', 'Status__c', 'Id'] })), {
+    projects: [expected], nextAfterId: null,
+  });
+  assert.equal(calls[3], 'SELECT Id, Name, Status__c FROM sitetracker__Project__c ORDER BY Id LIMIT 11');
+  const request = validateRequest('sitetracker_get_project', { projectId, fields: ['Status__c'] });
+  assert.deepEqual(await run(request), { project: expected });
+  assert.equal(calls[7], `SELECT Id, Name, Status__c FROM sitetracker__Project__c WHERE Id = '${projectId}' LIMIT 1`);
+});
+
+test('a hidden or unknown field is denied before fetching Project rows', async () => {
+  const { calls, run } = fixture();
+  await assert.rejects(run(list({ fields: ['Hidden__c'] })));
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /\/describe$/);
+});
+
+test('a Salesforce query denial or missing projected field fails closed', async () => {
+  const request = list({ fields: ['Status__c'] });
+  await assert.rejects(fixture({ visibleFields: ['Status__c'], queryStatus: 403 }).run(request));
+  await assert.rejects(fixture({ visibleFields: ['Status__c'] }).run(request));
 });
 
 test('wrong org or user blocks queries before fetching any records', async () => {

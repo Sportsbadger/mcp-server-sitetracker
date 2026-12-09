@@ -7,6 +7,9 @@ export interface Policy {
   apiVersion: string;
 }
 const id = /^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/;
+const fieldName = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
+const PROJECT_OBJECT = 'sitetracker__Project__c';
+const MAX_EXTRA_FIELDS = 20;
 const MAX_RESPONSE = 64 * 1024;
 const MAX_UPSTREAM = 2 * 1024 * 1024;
 const fail = (): never => { throw new Error('Request denied or unavailable.'); };
@@ -39,6 +42,12 @@ export function loadPolicy(env: Record<string, string | undefined>): Policy {
 const schema = (properties: JsonObject, required: string[] = []) => ({
   type: 'object' as const, properties, required, additionalProperties: false,
 });
+const fieldsSchema = {
+  type: 'array',
+  items: { type: 'string', pattern: fieldName.source },
+  maxItems: MAX_EXTRA_FIELDS,
+  description: 'Additional direct Project field API names. Salesforce controls field access for the signed-in user.',
+};
 export const tools = [
   {
     name: 'sitetracker_list_projects',
@@ -46,36 +55,52 @@ export const tools = [
     inputSchema: schema({
       limit: { type: 'integer', minimum: 1, maximum: 25 },
       afterId: { type: 'string', pattern: id.source },
+      fields: fieldsSchema,
     }),
     annotations: { readOnlyHint: true },
   },
   {
     name: 'sitetracker_get_project',
-    description: 'Get the ID and name of a visible Project by record ID.',
-    inputSchema: schema({ projectId: { type: 'string', pattern: id.source } }, ['projectId']),
+    description: 'Get a visible Project by record ID, with optional additional record fields.',
+    inputSchema: schema({ projectId: { type: 'string', pattern: id.source }, fields: fieldsSchema }, ['projectId']),
     annotations: { readOnlyHint: true },
   },
 ];
 
-type ProjectRequest = { kind: 'list'; limit: number; afterId?: string } |
-  { kind: 'detail'; projectId: string };
+type ProjectRequest = { fields: string[] } & (
+  { kind: 'list'; limit: number; afterId?: string } |
+  { kind: 'detail'; projectId: string }
+);
+
+function requestedFields(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_EXTRA_FIELDS) return fail();
+  const fields = new Set<string>();
+  for (const entry of value) {
+    const field = string(entry);
+    if (!fieldName.test(field)) return fail();
+    const key = field.toLowerCase();
+    if (key !== 'id' && key !== 'name') fields.add(key);
+  }
+  return [...fields];
+}
 
 export function validateRequest(name: string, input: unknown): ProjectRequest {
   if (name === 'sitetracker_list_projects') {
     const args = object(input === undefined ? {} : input);
-    keys(args, ['limit', 'afterId']);
+    keys(args, ['limit', 'afterId', 'fields']);
     const limit = args.limit === undefined ? 10 : args.limit;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 25) return fail();
     const afterId = args.afterId === undefined ? undefined : string(args.afterId);
     if (afterId !== undefined && !id.test(afterId)) return fail();
-    return { kind: 'list', limit, afterId };
+    return { kind: 'list', limit, afterId, fields: requestedFields(args.fields) };
   }
   if (name === 'sitetracker_get_project') {
     const args = object(input);
-    keys(args, ['projectId']);
+    keys(args, ['projectId', 'fields']);
     const projectId = string(args.projectId);
     if (!id.test(projectId)) return fail();
-    return { kind: 'detail', projectId };
+    return { kind: 'detail', projectId, fields: requestedFields(args.fields) };
   }
   return fail();
 }
@@ -118,12 +143,25 @@ export async function read(policy: Policy, request: ProjectRequest, accessToken:
   if (!Array.isArray(org.records) || org.records.length !== 1) return fail();
   const row = object(org.records[0]);
   if (!sameId(row.Id, policy.orgId) || row.IsSandbox !== true) return fail();
-  const projection = 'SELECT Id, Name FROM sitetracker__Project__c';
+  // Resolve requested names against this user's describe. Keep the schema
+  // internal and execute the record query with the same Salesforce token.
+  let fields: string[] = [];
+  if (request.fields.length) {
+    const describe = await get(`${base}/sobjects/${PROJECT_OBJECT}/describe`);
+    if (describe.name !== PROJECT_OBJECT || describe.queryable !== true || !Array.isArray(describe.fields)) return fail();
+    const available = new Map<string, string>();
+    for (const value of describe.fields) {
+      const field = string(object(value).name);
+      if (fieldName.test(field)) available.set(field.toLowerCase(), field);
+    }
+    fields = request.fields.map(field => available.get(field) ?? fail());
+  }
+  const projection = `SELECT ${['Id', 'Name', ...fields].join(', ')} FROM ${PROJECT_OBJECT}`;
   if (request.kind === 'detail') {
     const result = await query(`${projection} WHERE Id = '${request.projectId}' LIMIT 1`);
     if (result.done !== true || !Array.isArray(result.records) || result.records.length > 1) return fail();
     if (result.records.length === 0) return { project: null };
-    const project = projectRecord(result.records[0]);
+    const project = projectRecord(result.records[0], fields);
     if (!sameId(project.id, request.projectId)) return fail();
     return { project };
   }
@@ -131,16 +169,22 @@ export async function read(policy: Policy, request: ProjectRequest, accessToken:
   const filter = request.afterId ? ` WHERE Id > '${request.afterId}'` : '';
   const result = await query(`${projection}${filter} ORDER BY Id LIMIT ${request.limit + 1}`);
   if (result.done !== true || !Array.isArray(result.records) || result.records.length > request.limit + 1) return fail();
-  const projects = result.records.slice(0, request.limit).map(projectRecord);
+  const projects = result.records.slice(0, request.limit).map(record => projectRecord(record, fields));
   const nextAfterId = result.records.length > request.limit ? projects[projects.length - 1].id : null;
   return { projects, nextAfterId };
 }
 
-function projectRecord(value: unknown) {
+function projectRecord(value: unknown, fields: string[]) {
   const row = object(value);
   const recordId = string(row.Id);
   if (!id.test(recordId)) return fail();
-  return { id: recordId, name: string(row.Name) };
+  const summary = { id: recordId, name: string(row.Name) };
+  if (!fields.length) return summary;
+  const projected = Object.fromEntries(fields.map(field => {
+    if (!Object.prototype.hasOwnProperty.call(row, field)) return fail();
+    return [field, row[field]];
+  }));
+  return { ...summary, fields: projected };
 }
 
 /** Do not emit raw upstream errors or partial payloads. */
