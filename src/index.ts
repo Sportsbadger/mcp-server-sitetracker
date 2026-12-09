@@ -3,11 +3,13 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID } from 'node:crypto';
+import { loadAdminReadOnly, toolAllowed } from './security/adminReadOnly.js';
 import { loadPolicy, read, resultText, tools, validateRequest, type Policy } from './security/readOnly.js';
 
 // Runtime credentials and policy are provided by the operator, not the MCP client.
 // No dotenv loading: a stray local .env must not choose the organisation.
 let policy: Policy | undefined;
+const readOnly = loadAdminReadOnly();
 const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
   if (!accessToken || /\s/.test(accessToken)) throw new Error();
@@ -20,7 +22,11 @@ const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.2.0' 
 let active = false;
 const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied or unavailable.' }], isError: true });
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: policy ? tools : [] }));
+const enabledTools = policy ? tools.filter(tool => toolAllowed(readOnly, tool.access)) : [];
+const advertisedTools = enabledTools.map(({ access, ...descriptor }) => descriptor);
+const enabledToolNames = new Set(enabledTools.map(tool => tool.name));
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTools }));
 server.setRequestHandler(CallToolRequestSchema, async request => {
   const started = Date.now();
   const correlationId = randomUUID();
@@ -28,7 +34,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   let acquired = false;
   let outcome = 'denied';
   try {
-    if (!policy || active) return denied();
+    if (!policy || active || !enabledToolNames.has(request.params.name)) return denied();
     const validated = validateRequest(request.params.name, request.params.arguments);
     active = acquired = true;
     const value = await read(policy, validated, accessToken);

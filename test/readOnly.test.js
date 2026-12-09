@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readOnlyFromValue, toolAllowed } from '../dist/security/adminReadOnly.js';
 import { loadPolicy, validateRequest, read, resultText, tools } from '../dist/security/readOnly.js';
 
 const origin = 'https://example--test.sandbox.my.salesforce.com';
@@ -18,6 +19,18 @@ const env = {
 const policy = loadPolicy(env);
 const list = args => validateRequest('sitetracker_list_projects', args);
 const detail = () => validateRequest('sitetracker_get_project', { projectId });
+
+test('the IT write lock defaults to true and only explicit false permits a registered write', () => {
+  for (const content of ['', 'true', 'False', '0', 'bad setting', 'false\ntrue']) {
+    const readOnly = readOnlyFromValue(content);
+    assert.equal(readOnly, true);
+    assert.equal(toolAllowed(readOnly, 'read'), true);
+    assert.equal(toolAllowed(readOnly, 'write'), false);
+  }
+  assert.equal(readOnlyFromValue('false\n'), false);
+  assert.equal(toolAllowed(false, 'write'), true);
+  assert.ok(tools.every(tool => tool.access === 'read'));
+});
 
 function fixture({
   identity = { organization_id: orgId, user_id: userId },
@@ -60,12 +73,13 @@ test('policy requires explicit sandbox configuration and a supplied user token m
 test('only Project list and detail tools are exposed and dispatchable', () => {
   assert.deepEqual(tools.map(tool => tool.name), ['sitetracker_list_projects', 'sitetracker_get_project']);
   for (const name of ['salesforce_search_objects', 'salesforce_describe_object',
-    'salesforce_query_records', 'salesforce_dml_records', 'salesforce_read_apex']) {
+    'salesforce_query_records', 'salesforce_dml_records', 'salesforce_read_apex',
+    'sitetracker_set_read_only']) {
     assert.throws(() => validateRequest(name, {}));
   }
   for (const args of [{ limit: 26 }, { limit: 1.5 }, { afterId: 'invalid' },
     { fields: ['Owner.Email'] }, { fields: ['Id, Name'] }, { fields: ['FIELDS(ALL)'] },
-    { fields: Array(21).fill('Name') }, { objectName: 'User' }, { userId }]) {
+    { fields: Array(21).fill('Name') }, { objectName: 'User' }, { userId }, { readOnly: false }]) {
     assert.throws(() => list(args));
   }
   assert.throws(() => validateRequest('sitetracker_get_project', { projectId, fields: ['Owner.Email'] }));

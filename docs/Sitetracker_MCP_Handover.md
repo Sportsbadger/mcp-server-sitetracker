@@ -27,6 +27,14 @@ The pilot accepts `SITETRACKER_MODE=sandbox-read-only`, `SALESFORCE_CONNECTION_T
 
 Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offline verification. For the Docker image, use a clean build context and a new tag. Verify that the compiled runtime includes the records-only entry point and its adapter. Before live sandbox testing, verify the token flow and identity endpoints with the approved Salesforce app and test users. Compare results for users with different sharing and field permissions. A missing or inaccessible Project should return the same empty detail result.
 
+## IT-managed read-only setting
+
+The server reads `/etc/sitetracker-mcp/read-only` once at startup. The default is `true`. Missing, unreadable, unsafe or invalid configuration also keeps the write lock engaged. Only the exact value `false`, allowing surrounding whitespace, disables it. The file and its containing directory must be owned by root in the server environment and writable only by the owner. The server rejects symlinks for both the file and its containing directory.
+
+IT should mount the protected directory read-only and restart the server to apply a change. Keep the launch configuration, credentials and container controls under IT ownership. Run the server as an unprivileged account and give agent processes no shell or container access capable of editing or replacing the managed deployment. The server provides no MCP operation, request option or environment-variable override for this setting.
+
+The setting gates both discovery and dispatch of operations classified by the server as writes. The current registry contains only Project reads. Setting it to `false` therefore exposes no additional tools today. Any future update operation still needs explicit registration and the verified role, record and field checks in this handover.
+
 ## Next development decisions
 
 1. Agree the first useful Project questions and verify field access with users who have different Salesforce permissions. Define whether reads also need a Sitetracker assignment.
@@ -43,3 +51,4 @@ Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offli
 | 9 Dec 2026 | Recorded the end-user, records-only scope and assignment-based requirements for future updates. Started the first sandbox Project-read slice from the merged baseline. |
 | 9 Dec 2026 | TypeScript build and 10 offline tests passed, including validation, response projection, paging and rejection of a mismatched Salesforce identity. MCP stdio discovery and denial checks passed. Live sandbox and Docker verification are pending. |
 | 9 Dec 2026 | Added optional Project fields governed by the authenticated user's Salesforce field visibility. Removed the fixed ID/name-only restriction for explicitly requested fields while retaining compact defaults. |
+| 9 Dec 2026 | Added the IT-managed read-only setting, enabled by default. Discovery and dispatch share the same write guard. |

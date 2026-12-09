@@ -51,6 +51,7 @@ const fieldsSchema = {
 export const tools = [
   {
     name: 'sitetracker_list_projects',
+    access: 'read' as const,
     description: 'List a small page of Projects visible to the signed-in user.',
     inputSchema: schema({
       limit: { type: 'integer', minimum: 1, maximum: 25 },
@@ -61,6 +62,7 @@ export const tools = [
   },
   {
     name: 'sitetracker_get_project',
+    access: 'read' as const,
     description: 'Get a visible Project by record ID, with optional additional record fields.',
     inputSchema: schema({ projectId: { type: 'string', pattern: id.source }, fields: fieldsSchema }, ['projectId']),
     annotations: { readOnlyHint: true },
