@@ -35,9 +35,33 @@ The first release helps a project team member ask questions about the content of
 - Resolve the project before reading related records. Use verified project relationships and bounded server-side filters for status, owner, severity and date as applicable. Request only the fields needed.
 - Ground answers in recorded values. Report the date range used and whether a list is partial. Treat risk and issue counts as counts of matching visible records. Call a count exact only when the query supports that claim.
 - Use the same outcome for an inaccessible and an absent record. If a source is unavailable or a page was truncated, describe the limitation before drawing conclusions. Avoid implying that there are no risks or issues when the check could not be completed.
-- Review source objects, relationships, status values and fields in the sandbox. Risk, Issue and plan object API names are pending confirmation. Generic list/detail calls exist today. Project search, related-record filters and the briefing workflow still need implementation.
+- Review source objects, relationships, status values and fields in the sandbox. Project search and project-scoped reads are implemented on the development branch. The risk, issue and plan API names and mappings remain to be verified against the sandbox.
 
 Recommended first slice: project lookup, then one project's overview, open risks, open issues and upcoming milestones. Add the combined briefing once those underlying answers are verified.
+
+## Project question tools and configuration
+
+- `sitetracker_find_projects` searches visible Project names by literal text and matches an optional configured reference field by exact value. It returns bounded matches with record links. Use `sitetracker_get_project` with visible fields for the overview.
+- `sitetracker_list_project_items` accepts a Project ID and a configured `risk`, `issue` or `plan` topic. Optional filters are exact recorded `status` and `severity` values, plus the inclusive `dueFrom` and `dueThrough` dates. DateTime fields use UTC days. Filters require visible, compatible Salesforce fields. Use the continuation ID with the same filters to read further pages. A `partialFields` flag means some configured summary fields are unavailable.
+- Claude can compose a briefing from the Project overview and the relevant topic lists. Treat a denied source as unavailable and a continued page as partial. Risk ordering is based on recorded values and the records actually read. There is no dependency traversal or dedicated briefing endpoint in this slice.
+
+IT may add `/etc/sitetracker-mcp/project-questions.json` to the existing protected, root-owned configuration directory and restart the server. The file uses the same protection as the object allowlist. Example values below are placeholders and must be replaced with verified API names. Include each mapped object and Project in `allowed-objects.csv`. Each topic supports one direct, filterable lookup to Project. Configure plan against the object that holds the intended milestones or activities in the sandbox.
+
+```json
+{
+  "referenceField": "ExampleProjectReference__c",
+  "risk": {
+    "objectApiName": "ExampleRisk__c",
+    "projectField": "ExampleProjectLookup__c",
+    "fields": ["ExampleStatus__c", "ExampleSeverity__c", "ExampleOwner__c", "ExampleMitigation__c"],
+    "statusField": "ExampleStatus__c",
+    "severityField": "ExampleSeverity__c",
+    "dueDateField": "ExampleDueDate__c"
+  }
+}
+```
+
+Add `issue` and `plan` using the same structure. Configure only the optional filters each topic supports. Project name search is available when Project is allowlisted. The related-items tool is available when at least one topic is configured and Project is allowlisted. A malformed protected mapping disables startup policy rather than guessing. Confirm each mapped field and lookup using a sandbox user with appropriate read access.
 
 ## Where we are
 
@@ -95,3 +119,4 @@ The setting gates both discovery and dispatch of operations classified by the se
 | 10 Dec 2026 | Added a protected CSV object allowlist and named record tools. The TypeScript build and all 16 offline tests passed, including denials for unlisted and inaccessible objects. |
 | 10 Dec 2026 | PR #3 merged into `main` at `bf0918f`. The next milestone is live sandbox verification of object, field and record access with distinct user permissions. |
 | 10 Dec 2026 | Defined the proposed first-release user questions for project details, risks, issues, plans and briefings. Sandbox schema mapping and implementation are pending. |
+| 10 Dec 2026 | Implemented Project name/reference lookup and configurable project-scoped reads for risks, issues and plans. TypeScript build and all 20 offline tests passed. The org mappings and live sandbox behaviour remain unverified. |

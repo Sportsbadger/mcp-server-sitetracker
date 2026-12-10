@@ -13,7 +13,8 @@ const readOnly = loadAdminReadOnly();
 const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
   if (!accessToken || /\s/.test(accessToken)) throw new Error();
-  policy = loadPolicy(process.env, loadAdminConfig('allowed-objects.csv', 16 * 1024));
+  policy = loadPolicy(process.env, loadAdminConfig('allowed-objects.csv', 16 * 1024),
+    loadAdminConfig('project-questions.json', 16 * 1024));
 } catch {
   console.error('Sitetracker MCP: configuration invalid; no tools enabled.');
 }
@@ -25,9 +26,10 @@ const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied
 const configuredPolicy = policy;
 const enabledTools = configuredPolicy ? tools.filter(tool =>
   toolAllowed(readOnly, tool.access) &&
-  (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase()))
+  (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase())) &&
+  (!tool.requiresTopics || configuredPolicy.topics.size > 0)
 ) : [];
-const advertisedTools = enabledTools.map(({ access, requiredObject, ...descriptor }) => descriptor);
+const advertisedTools = enabledTools.map(({ access, requiredObject, requiresTopics, ...descriptor }) => descriptor);
 const enabledToolNames = new Set(enabledTools.map(tool => tool.name));
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTools }));
