@@ -75,7 +75,9 @@ test('policy requires explicit sandbox configuration and a supplied user token m
 });
 
 test('only record list and detail tools are exposed and dispatchable', () => {
-  assert.deepEqual(tools.map(tool => tool.name), ['sitetracker_list_projects', 'sitetracker_get_project', 'sitetracker_list_records', 'sitetracker_get_record']);
+  assert.deepEqual(tools.map(tool => tool.name), ['sitetracker_list_projects', 'sitetracker_get_project',
+    'sitetracker_find_projects', 'sitetracker_list_project_items', 'sitetracker_find_sites',
+    'sitetracker_get_site', 'sitetracker_list_site_items', 'sitetracker_list_records', 'sitetracker_get_record']);
   for (const name of ['salesforce_search_objects', 'salesforce_describe_object',
     'salesforce_query_records', 'salesforce_dml_records', 'salesforce_read_apex',
     'sitetracker_set_read_only']) {

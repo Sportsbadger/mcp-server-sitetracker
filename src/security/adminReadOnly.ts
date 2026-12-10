@@ -11,7 +11,7 @@ export function loadAdminReadOnly(): boolean {
   return readOnlyFromValue(loadAdminConfig('read-only', 15) ?? '');
 }
 
-export function loadAdminConfig(name: 'read-only' | 'allowed-objects.csv', maxBytes: number): string | undefined {
+export function loadAdminConfig(name: 'read-only' | 'allowed-objects.csv' | 'project-questions.json', maxBytes: number): string | undefined {
   try {
     const parent = lstatSync(directory);
     if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o022) !== 0) return;
