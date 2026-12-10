@@ -16,6 +16,29 @@ Suggested prompt for a new chat:
 
 End users query Sitetracker records within their Salesforce permissions and the approved product scope. A later release may update specific fields on existing records when the signed-in user has the relevant verified assignment on the Project, Site or Enhanced Activity. The published tool surface is limited to named business record operations. Apex, Flows, metadata discovery, setup, arbitrary queries and generic API or data modification tools are out of scope.
 
+## First-release user questions
+
+The first release helps a project team member ask questions about the content of a specific project and its related records. The following are proposed workflows and acceptance examples.
+
+| Capability | Example question | Expected answer |
+|---|---|---|
+| Find a project | “Find project North Bristol” | Match by project name or reference. If multiple visible projects match, ask the user to choose. |
+| Project overview | “What is the status of this project?” | Return the available status, owner, key dates and a link or reference to the project. |
+| Risks | “What are the high-priority open risks?” | Show recorded risks matching the filters, with available rating, owner, mitigation and due date. |
+| Issues | “What issues are open or overdue, and who owns them?” | Show recorded issues, with available severity, owner, status and due date. |
+| Plan and milestones | “What's due in the next two weeks, and what's late?” | Use recorded activities or milestones, dates and statuses. Show dependencies and blockers where those relationships are verified and visible. |
+| Project briefing | “Give me a quick update before the project call” | Combine the project overview, priority risks, overdue issues and next milestones in a short summary. Link to the records behind the key points. |
+
+### Answer and access rules
+
+- Every related object must be on the IT-managed CSV and readable by the Salesforce user. Record sharing and field visibility apply to every read. Keep the release read-only.
+- Resolve the project before reading related records. Use verified project relationships and bounded server-side filters for status, owner, severity and date as applicable. Request only the fields needed.
+- Ground answers in recorded values. Report the date range used and whether a list is partial. Treat risk and issue counts as counts of matching visible records. Call a count exact only when the query supports that claim.
+- Use the same outcome for an inaccessible and an absent record. If a source is unavailable or a page was truncated, describe the limitation before drawing conclusions. Avoid implying that there are no risks or issues when the check could not be completed.
+- Review source objects, relationships, status values and fields in the sandbox. Risk, Issue and plan object API names are pending confirmation. Generic list/detail calls exist today. Project search, related-record filters and the briefing workflow still need implementation.
+
+Recommended first slice: project lookup, then one project's overview, open risks, open issues and upcoming milestones. Add the combined briefing once those underlying answers are verified.
+
 ## Where we are
 
 | Item | Status |
@@ -54,7 +77,7 @@ The setting gates both discovery and dispatch of operations classified by the se
 
 ## Next development decisions
 
-1. Agree the first useful Project questions and verify field access with users who have different Salesforce permissions. Define whether reads also need a Sitetracker assignment.
+1. Verify the sandbox object, field and record access controls. Map the first-release Project, Risk, Issue and plan workflows to verified object API names and relationships. Define whether reads also need a Sitetracker assignment.
 2. Implement and verify per-user sign-in and token lifecycle for the intended client. Test against authorised sandbox identities with distinct access.
 3. Add Site and Enhanced Activity operations after confirming their relationships and record access rules.
 4. Define the first permitted update as an action with an exact target type, role, field, allowed value or transition and audit outcome. Include direct versus inherited assignments and the result when access changes before commit.
@@ -71,3 +94,4 @@ The setting gates both discovery and dispatch of operations classified by the se
 | 9 Dec 2026 | Added the IT-managed read-only setting, enabled by default. Discovery and dispatch share the same write guard. |
 | 10 Dec 2026 | Added a protected CSV object allowlist and named record tools. The TypeScript build and all 16 offline tests passed, including denials for unlisted and inaccessible objects. |
 | 10 Dec 2026 | PR #3 merged into `main` at `bf0918f`. The next milestone is live sandbox verification of object, field and record access with distinct user permissions. |
+| 10 Dec 2026 | Defined the proposed first-release user questions for project details, risks, issues, plans and briefings. Sandbox schema mapping and implementation are pending. |
