@@ -3,24 +3,34 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { randomUUID } from 'node:crypto';
+import { loadAdminConfig, loadAdminReadOnly, toolAllowed } from './security/adminReadOnly.js';
 import { loadPolicy, read, resultText, tools, validateRequest, type Policy } from './security/readOnly.js';
 
 // Runtime credentials and policy are provided by the operator, not the MCP client.
 // No dotenv loading: a stray local .env must not choose the organisation.
 let policy: Policy | undefined;
-const credentials = { clientId: process.env.SALESFORCE_CLIENT_ID ?? '', clientSecret: process.env.SALESFORCE_CLIENT_SECRET ?? '' };
+const readOnly = loadAdminReadOnly();
+const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
-  if (!credentials.clientId || !credentials.clientSecret) throw new Error();
-  policy = loadPolicy(process.env);
+  if (!accessToken || /\s/.test(accessToken)) throw new Error();
+  policy = loadPolicy(process.env, loadAdminConfig('allowed-objects.csv', 16 * 1024));
 } catch {
   console.error('Sitetracker MCP: configuration invalid; no tools enabled.');
 }
 
-const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.1.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.2.0' }, { capabilities: { tools: {} } });
 let active = false;
 const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied or unavailable.' }], isError: true });
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: policy ? tools : [] }));
+const configuredPolicy = policy;
+const enabledTools = configuredPolicy ? tools.filter(tool =>
+  toolAllowed(readOnly, tool.access) &&
+  (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase()))
+) : [];
+const advertisedTools = enabledTools.map(({ access, requiredObject, ...descriptor }) => descriptor);
+const enabledToolNames = new Set(enabledTools.map(tool => tool.name));
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTools }));
 server.setRequestHandler(CallToolRequestSchema, async request => {
   const started = Date.now();
   const correlationId = randomUUID();
@@ -28,10 +38,10 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   let acquired = false;
   let outcome = 'denied';
   try {
-    if (!policy || active) return denied();
-    const validated = validateRequest(policy, request.params.name, request.params.arguments);
+    if (!policy || active || !enabledToolNames.has(request.params.name)) return denied();
+    const validated = validateRequest(request.params.name, request.params.arguments, policy);
     active = acquired = true;
-    const value = await read(policy, validated, credentials);
+    const value = await read(policy, validated, accessToken);
     const text = resultText(value);
     outcome = 'allowed';
     return { content: [{ type: 'text' as const, text }], isError: false };

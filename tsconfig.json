@@ -5,12 +5,12 @@
       "moduleResolution": "bundler",
       "outDir": "./dist",
       "strict": true,
+        "types": ["node"],
       "esModuleInterop": true,
       "skipLibCheck": true,
     "declaration": true,
     "rootDir": "./src"
     },
-    "include": ["src/**/*.ts"],
+    "include": ["src/index.ts"],
     "exclude": ["node_modules", "dist"]
   }
-  

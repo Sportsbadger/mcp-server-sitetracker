@@ -1,84 +1,184 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readOnlyFromValue, toolAllowed } from '../dist/security/adminReadOnly.js';
 import { loadPolicy, validateRequest, read, resultText, tools } from '../dist/security/readOnly.js';
 
 const origin = 'https://example--test.sandbox.my.salesforce.com';
 const orgId = '00D000000000001';
 const userId = '005000000000001';
-const name = 'Example__c';
+const projectId = 'a01000000000001';
+const secondId = 'a01000000000002';
 const env = {
   SITETRACKER_MODE: 'sandbox-read-only',
-  SALESFORCE_CONNECTION_TYPE: 'OAuth_2.0_Client_Credentials',
+  SALESFORCE_CONNECTION_TYPE: 'Access_Token',
   SALESFORCE_INSTANCE_URL: origin,
   SITETRACKER_ORG_ID: orgId,
   SITETRACKER_USER_ID: userId,
   SALESFORCE_API_VERSION: '62.0',
-  SITETRACKER_ALLOWED_FIELDS: JSON.stringify({ [name]: ['Id', 'Name'] }),
 };
-const policy = loadPolicy(env);
-const credentials = { clientId: 'mock-client', clientSecret: 'mock-secret' };
-const args = { objectName: name, fields: ['Id', 'Name'] };
+const csv = 'sitetracker__Project__c, sitetracker__Site__c';
+const policy = loadPolicy(env, csv);
+const validate = (name, args) => validateRequest(name, args, policy);
+const list = args => validate('sitetracker_list_projects', args);
+const detail = () => validate('sitetracker_get_project', { projectId });
 
-function fixture({ identity = { organization_id: orgId, user_id: userId }, sandbox = true, instance = origin, records = [{ Id: 'mock', Name: 'Example', Hidden__c: 'excluded' }] } = {}) {
+test('the IT write lock defaults to true and only explicit false permits a registered write', () => {
+  for (const content of ['', 'true', 'False', '0', 'bad setting', 'false\ntrue']) {
+    const readOnly = readOnlyFromValue(content);
+    assert.equal(readOnly, true);
+    assert.equal(toolAllowed(readOnly, 'read'), true);
+    assert.equal(toolAllowed(readOnly, 'write'), false);
+  }
+  assert.equal(readOnlyFromValue('false\n'), false);
+  assert.equal(toolAllowed(false, 'write'), true);
+  assert.ok(tools.every(tool => tool.access === 'read'));
+});
+
+function fixture({
+  identity = { organization_id: orgId, user_id: userId },
+  sandbox = true,
+  records = [{ Id: projectId, Name: 'Example', Hidden__c: 'excluded' }],
+  visibleFields = ['Id', 'Name'],
+  queryStatus = 200,
+  objectApiName = 'sitetracker__Project__c',
+  describeStatus = 200,
+} = {}) {
   const calls = [];
   const fetcher = async (url, init) => {
-    calls.push({ url: url.toString(), method: init.method });
     assert.equal(url.origin, origin);
+    assert.equal(init.method, 'GET');
     assert.equal(init.redirect, 'error');
-    let body;
-    if (url.pathname === '/services/oauth2/token') body = { instance_url: instance, access_token: 'mock-token' };
-    else if (url.pathname === '/services/oauth2/userinfo') body = identity;
-    else if (url.searchParams.get('q') === 'SELECT Id, IsSandbox FROM Organization LIMIT 1') body = { records: [{ Id: orgId, IsSandbox: sandbox }] };
-    else if (url.pathname.endsWith('/describe')) body = { name, queryable: true, fields: [{ name: 'Id', type: 'id' }, { name: 'Name', type: 'string' }, { name: 'Hidden__c', type: 'string' }] };
-    else { assert.equal(url.searchParams.get('q'), 'SELECT Id, Name FROM Example__c LIMIT 25'); body = { records, done: true }; }
-    return new Response(JSON.stringify(body), { status: 200 });
+    assert.equal(init.headers.Authorization, 'Bearer mock-token');
+    const query = url.searchParams.get('q');
+    calls.push(query ?? url.pathname);
+    if (url.pathname === '/services/oauth2/userinfo') return Response.json(identity);
+    if (url.pathname === `/services/data/v62.0/sobjects/${objectApiName}/describe`) {
+      return Response.json({
+        name: objectApiName, queryable: true,
+        fields: visibleFields.map(name => ({ name })),
+      }, { status: describeStatus });
+    }
+    assert.equal(url.pathname, '/services/data/v62.0/query');
+    if (query === 'SELECT Id, IsSandbox FROM Organization LIMIT 1') {
+      return Response.json({ records: [{ Id: orgId, IsSandbox: sandbox }] });
+    }
+    return Response.json({ records, done: true }, { status: queryStatus });
   };
-  return { calls, fetcher };
+  return { calls, run: request => read(policy, request, 'mock-token', fetcher) };
 }
 
-test('invalid/missing policy is rejected', () => {
-  assert.throws(() => loadPolicy({}));
-  assert.throws(() => loadPolicy({ ...env, SITETRACKER_MODE: 'production' }));
-  assert.throws(() => loadPolicy({ ...env, SITETRACKER_ALLOWED_FIELDS: '{}' }));
+test('policy requires explicit sandbox configuration and a supplied user token mode', () => {
+  for (const options of [{}, { ...env, SITETRACKER_MODE: 'production' },
+    { ...env, SALESFORCE_CONNECTION_TYPE: 'OAuth_2.0_Client_Credentials' }]) {
+    assert.throws(() => loadPolicy(options, csv));
+  }
 });
-test('registry is restricted to three read-only tools', () => {
-  assert.equal(tools.length, 3);
-  assert.ok(tools.every(t => t.annotations.readOnlyHint));
-  assert.throws(() => validateRequest(policy, 'salesforce_dml_records', {}));
+
+test('only record list and detail tools are exposed and dispatchable', () => {
+  assert.deepEqual(tools.map(tool => tool.name), ['sitetracker_list_projects', 'sitetracker_get_project', 'sitetracker_list_records', 'sitetracker_get_record']);
+  for (const name of ['salesforce_search_objects', 'salesforce_describe_object',
+    'salesforce_query_records', 'salesforce_dml_records', 'salesforce_read_apex',
+    'sitetracker_set_read_only']) {
+    assert.throws(() => validate(name, {}));
+  }
+  for (const args of [{ limit: 26 }, { limit: 1.5 }, { afterId: 'invalid' },
+    { fields: ['Owner.Email'] }, { fields: ['Id, Name'] }, { fields: ['FIELDS(ALL)'] },
+    { fields: Array(21).fill('Name') }, { objectName: 'User' }, { userId }, { readOnly: false }]) {
+    assert.throws(() => list(args));
+  }
+  assert.throws(() => validate('sitetracker_get_project', { projectId, fields: ['Owner.Email'] }));
 });
-test('unapproved fields, objects and unsupported query options are rejected', () => {
-  assert.throws(() => validateRequest(policy, 'salesforce_query_records', { ...args, fields: ['Hidden__c'] }));
-  assert.throws(() => validateRequest(policy, 'salesforce_query_records', { ...args, objectName: 'Other__c' }));
-  assert.throws(() => validateRequest(policy, 'salesforce_query_records', { ...args, limit: 101 }));
-  assert.throws(() => validateRequest(policy, 'salesforce_query_records', { ...args, orderBy: 'Name' }));
+
+test('list uses a fixed projection, a bounded page and a continuation value', async () => {
+  const { calls, run } = fixture({ records: [
+    { Id: projectId, Name: 'First', Hidden__c: 'excluded' },
+    { Id: secondId, Name: 'Second' },
+  ] });
+  assert.deepEqual(await run(list({ limit: 1 })), {
+    projects: [{ id: projectId, name: 'First' }], nextAfterId: projectId,
+  });
+  assert.equal(calls[3], 'SELECT Id, Name FROM sitetracker__Project__c ORDER BY Id LIMIT 2');
+  const next = fixture({ records: [{ Id: secondId, Name: 'Second' }] });
+  assert.equal((await next.run(list({ afterId: projectId }))).nextAfterId, null);
+  assert.equal(next.calls[3], `SELECT Id, Name FROM sitetracker__Project__c WHERE Id > '${projectId}' ORDER BY Id LIMIT 11`);
 });
-test('approved query is bounded, projected and read-only', async () => {
-  const { calls, fetcher } = fixture();
-  const value = await read(policy, validateRequest(policy, 'salesforce_query_records', args), credentials, fetcher);
-  assert.deepEqual(value.records, [{ Id: 'mock', Name: 'Example' }]);
-  assert.equal(value.limit, 25);
-  assert.deepEqual(calls.map(c => c.method), ['POST', 'GET', 'GET', 'GET', 'GET']);
+
+test('detail does not distinguish an absent record from an invisible one', async () => {
+  const { calls, run } = fixture({ records: [] });
+  assert.deepEqual(await run(detail()), { project: null });
+  assert.equal(calls[3], `SELECT Id, Name FROM sitetracker__Project__c WHERE Id = '${projectId}' LIMIT 1`);
+  await assert.rejects(fixture({ records: [{ Id: secondId, Name: 'Wrong project' }] }).run(detail()));
+  assert.deepEqual(await fixture().run(detail()), { project: { id: projectId, name: 'Example' } });
 });
-test('identity mismatch stops before business query', async () => {
-  const { calls, fetcher } = fixture({ identity: { organization_id: '00D000000000002', user_id: userId } });
-  await assert.rejects(read(policy, validateRequest(policy, 'salesforce_query_records', args), credentials, fetcher));
+
+test('list and detail project only the fields requested and visible to the Salesforce user', async () => {
+  const { calls, run } = fixture({
+    visibleFields: ['Id', 'Name', 'Status__c', 'Other__c'],
+    records: [{ Id: projectId, Name: 'Example', Status__c: null, Other__c: 'excluded' }],
+  });
+  const expected = { id: projectId, name: 'Example', fields: { Status__c: null } };
+  assert.deepEqual(await run(list({ fields: ['status__c', 'Status__c', 'Id'] })), {
+    projects: [expected], nextAfterId: null,
+  });
+  assert.equal(calls[3], 'SELECT Id, Name, Status__c FROM sitetracker__Project__c ORDER BY Id LIMIT 11');
+  const request = validate('sitetracker_get_project', { projectId, fields: ['Status__c'] });
+  assert.deepEqual(await run(request), { project: expected });
+  assert.equal(calls[7], `SELECT Id, Name, Status__c FROM sitetracker__Project__c WHERE Id = '${projectId}' LIMIT 1`);
+});
+
+test('a hidden or unknown field is denied before fetching Project rows', async () => {
+  const { calls, run } = fixture();
+  await assert.rejects(run(list({ fields: ['Hidden__c'] })));
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /\/describe$/);
+});
+
+test('a Salesforce query denial or missing projected field fails closed', async () => {
+  const request = list({ fields: ['Status__c'] });
+  await assert.rejects(fixture({ visibleFields: ['Id', 'Name', 'Status__c'], queryStatus: 403 }).run(request));
+  await assert.rejects(fixture({ visibleFields: ['Id', 'Name', 'Status__c'] }).run(request));
+});
+
+test('wrong org or user blocks queries before fetching any records', async () => {
+  for (const identity of [{ organization_id: '00D000000000002', user_id: userId },
+    { organization_id: orgId, user_id: '005000000000002' }]) {
+    const { calls, run } = fixture({ identity });
+    await assert.rejects(run(list()));
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('non-sandbox classification blocks Project queries', async () => {
+  const { calls, run } = fixture({ sandbox: false });
+  await assert.rejects(run(list()));
   assert.equal(calls.length, 2);
 });
-test('non-sandbox classification stops before business query', async () => {
-  const { calls, fetcher } = fixture({ sandbox: false });
-  await assert.rejects(read(policy, validateRequest(policy, 'salesforce_query_records', args), credentials, fetcher));
-  assert.equal(calls.length, 3);
-});
-test('unexpected token endpoint origin stops before identity request', async () => {
-  const { calls, fetcher } = fixture({ instance: 'https://other.example.com' });
-  await assert.rejects(read(policy, validateRequest(policy, 'salesforce_query_records', args), credentials, fetcher));
-  assert.equal(calls.length, 1);
-});
-test('describe only returns approved fields', async () => {
-  const { fetcher } = fixture();
-  const value = await read(policy, validateRequest(policy, 'salesforce_describe_object', { objectName: name }), credentials, fetcher);
-  assert.deepEqual(value.fields.map(f => f.name), ['Id', 'Name']);
-});
-test('oversized result is rejected instead of leaking partial content', () => {
+
+test('oversized output is rejected instead of emitting a partial payload', () => {
   assert.throws(() => resultText({ value: 'x'.repeat(65536) }));
+});
+
+test('CSV requires valid object names and leaves no implicit grants', () => {
+  for (const config of [undefined, '', 'Account,,Contact', 'Account, Contact.Name', 'Account; Contact']) {
+    assert.throws(() => loadPolicy(env, config));
+  }
+  const sitesOnly = loadPolicy(env, 'sitetracker__Site__c');
+  assert.throws(() => validateRequest('sitetracker_list_projects', {}, sitesOnly));
+  assert.throws(() => validate('sitetracker_list_records', { objectApiName: 'Account' }));
+  assert.throws(() => validate('sitetracker_get_record', { objectApiName: 'Account', recordId: projectId }));
+});
+
+test('an approved object still requires the current user to have Salesforce access', async () => {
+  const objectApiName = 'sitetracker__Site__c';
+  const request = validate('sitetracker_list_records', { objectApiName });
+  const denied = fixture({ objectApiName, describeStatus: 403 });
+  await assert.rejects(denied.run(request));
+  assert.equal(denied.calls.length, 3);
+  const granted = fixture({ objectApiName, visibleFields: ['Id'] });
+  assert.deepEqual(await granted.run(request), {
+    records: [{ id: projectId }], nextAfterId: null,
+  });
+  assert.equal(granted.calls[3], 'SELECT Id FROM sitetracker__Site__c ORDER BY Id LIMIT 11');
+  const detailRequest = validate('sitetracker_get_record', { objectApiName, recordId: projectId });
+  assert.deepEqual(await granted.run(detailRequest), { record: { id: projectId } });
 });
