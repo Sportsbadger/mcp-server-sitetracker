@@ -1,6 +1,16 @@
 # Sitetracker MCP handover
 
-Updated 9 December 2026. This is the running handover for the end-user product. Add a dated entry when scope, implementation, verification or deployment changes.
+Updated 10 December 2026. This is the running handover for the end-user product. Add a dated entry when scope, implementation, verification or deployment changes.
+
+## Resume here
+
+Repository: `Sportsbadger/mcp-server-sitetracker`. Start from `main`, which includes the merged [PR #3](https://github.com/Sportsbadger/mcp-server-sitetracker/pull/3) at `bf0918f675f35f8d412fdce5cf0e278cfcf43d6f`. The TypeScript build and all 16 offline tests passed on the PR branch. Live Salesforce sandbox and Docker deployment verification are pending.
+
+The next milestone is to verify the merged build with authorised, non-admin sandbox users who have different Salesforce access. Check that an unlisted object is denied even when the user can read it in Salesforce, a listed object is denied when the user lacks object read access, and a listed object returns only the records and fields the user can read. Also verify that missing or invalid allowlist configuration disables the record tools. The pilot uses one operator-provisioned user token per server process. Interactive sign-in and token lifecycle remain open.
+
+Suggested prompt for a new chat:
+
+> Continue the Sitetracker MCP project. Read `docs/Sitetracker_MCP_Handover.md` from the latest `main` in `Sportsbadger/mcp-server-sitetracker`. PR #3 is merged. Pick up the sandbox verification milestone and keep the progress log current.
 
 ## Product scope
 
@@ -12,14 +22,15 @@ End users query Sitetracker records within their Salesforce permissions and the 
 |---|---|
 | PR #1 baseline | Merged into `main` at `5e639dc`. Sandbox engineering prototype with a fixed integration user. |
 | PR #2 field lookup | Superseded by the records-only scope. The compact response principle carries forward to record queries. |
+| PR #3 records-only baseline | Merged into `main` on 10 December 2026. Includes the IT-managed object allowlist and read-only setting, plus per-user Salesforce access checks. |
 | Record reads | `sitetracker_list_records` and `sitetracker_get_record` require an IT-approved object and use the authenticated user's Salesforce visibility. They return ID and, when available, Name. Both accept up to 20 additional direct fields. List defaults to 10 rows and caps at 25. Project-specific tools use the same checks and are advertised when Project is configured. |
-| Authentication | Sandbox pilot uses a securely provisioned access token for one Salesforce user per process. The server verifies the expected sandbox and user before querying Projects. End-user sign-in, token lifecycle and launch isolation remain to be implemented. |
-| Site and Enhanced Activity reads | Pending agreed user questions, verified object relationships and approved field projections. |
+| Authentication | Sandbox pilot uses a securely provisioned access token for one Salesforce user per process. The server verifies the expected sandbox and user before querying records. End-user sign-in, token lifecycle and launch isolation remain to be implemented. |
+| Site and Enhanced Activity reads | The generic tools can read these objects once their API names are verified and IT adds them to the CSV, subject to Salesforce access. Dedicated workflows and relationship handling are pending. |
 | Record updates | Deferred until the role-to-action policy, record and field permissions, allowed transitions, atomic enforcement and audit requirements have been agreed and tested. |
 
 ## First read slice
 
-The development build exposes compact Project reads under the Salesforce sharing of the token's user. Confirm whether the product needs narrower assignment-based read visibility before rollout. No assumption has been made about which Sitetracker role records would enforce that narrower policy.
+The build exposes compact record reads under the Salesforce sharing of the token's user. Confirm whether the product needs narrower assignment-based read visibility before rollout. The Sitetracker role records for such a policy still need to be identified.
 
 Use the optional `fields` argument for values needed to answer the user's question. For example, pass `{"objectApiName":"sitetracker__Project__c","fields":["Status__c"]}` to the record list tool if this field exists and is readable in the sandbox. Salesforce field resolution runs internally under the user's token and the query uses that same token. Additional values appear in the response's `fields` object. A field that Salesforce does not expose to the current user, an invalid name or a Salesforce query denial rejects the request.
 
@@ -59,3 +70,4 @@ The setting gates both discovery and dispatch of operations classified by the se
 | 9 Dec 2026 | Added optional Project fields governed by the authenticated user's Salesforce field visibility. Removed the fixed ID/name-only restriction for explicitly requested fields while retaining compact defaults. |
 | 9 Dec 2026 | Added the IT-managed read-only setting, enabled by default. Discovery and dispatch share the same write guard. |
 | 10 Dec 2026 | Added a protected CSV object allowlist and named record tools. The TypeScript build and all 16 offline tests passed, including denials for unlisted and inaccessible objects. |
+| 10 Dec 2026 | PR #3 merged into `main` at `bf0918f`. The next milestone is live sandbox verification of object, field and record access with distinct user permissions. |
