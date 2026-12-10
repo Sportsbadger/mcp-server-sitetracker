@@ -27,9 +27,19 @@ const configuredPolicy = policy;
 const enabledTools = configuredPolicy ? tools.filter(tool =>
   toolAllowed(readOnly, tool.access) &&
   (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase())) &&
-  (!tool.requiresTopics || configuredPolicy.topics.size > 0)
+  (!tool.requiresTopics || (tool.requiresTopics === 'site' ? configuredPolicy.siteTopics : configuredPolicy.topics).size > 0)
 ) : [];
-const advertisedTools = enabledTools.map(({ access, requiredObject, requiresTopics, ...descriptor }) => descriptor);
+const advertisedTools = enabledTools.map(({ access, requiredObject, requiresTopics, ...descriptor }) => {
+  if (!requiresTopics || !configuredPolicy) return descriptor;
+  const topics = requiresTopics === 'site' ? configuredPolicy.siteTopics : configuredPolicy.topics;
+  return {
+    ...descriptor,
+    inputSchema: {
+      ...descriptor.inputSchema,
+      properties: { ...descriptor.inputSchema.properties, topic: { type: 'string', enum: [...topics.keys()] } },
+    },
+  };
+});
 const enabledToolNames = new Set(enabledTools.map(tool => tool.name));
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTools }));

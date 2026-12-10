@@ -63,6 +63,31 @@ IT may add `/etc/sitetracker-mcp/project-questions.json` to the existing protect
 
 Add `issue` and `plan` using the same structure. Configure only the optional filters each topic supports. Project name search is available when Project is allowlisted. The related-items tool is available when at least one topic is configured and Project is allowlisted. A malformed protected mapping disables startup policy rather than guessing. Confirm each mapped field and lookup using a sandbox user with appropriate read access.
 
+## Site questions
+
+Users can start with a Site name or configured reference, read its visible details, then ask about related records. For example, “Find Site S-17 and tell me which jobs are open” uses `sitetracker_find_sites`, `sitetracker_get_site` and `sitetracker_list_site_items`. A Site briefing can combine the Site's details with one or more configured topics. The same bounded pagination, status, severity and date filters apply when the topic supports them.
+
+Add a `site` section to the protected `project-questions.json` file. Example names below are placeholders. IT must include `sitetracker__Site__c` and each mapped object in `allowed-objects.csv`, and verify the direct Site lookup in the sandbox.
+
+```json
+{
+  "site": {
+    "referenceField": "ExampleSiteReference__c",
+    "topics": {
+      "jobs": {
+        "objectApiName": "ExampleJob__c",
+        "siteField": "ExampleSiteLookup__c",
+        "fields": ["ExampleStatus__c", "ExampleDueDate__c"],
+        "statusField": "ExampleStatus__c",
+        "dueDateField": "ExampleDueDate__c"
+      }
+    }
+  }
+}
+```
+
+The optional Site reference is matched exactly. Topic keys are lower-case identifiers such as `jobs` or `inspections`. The tool advertises configured topic keys, while actual reads require the user's Salesforce access to the Site and related records. Keep existing Project mappings alongside the Site section. This slice reads direct Site relationships and lets Claude combine several topic results for one Site. Multi-hop joins and queries across many Sites remain out of scope.
+
 ## Where we are
 
 | Item | Status |
@@ -72,7 +97,7 @@ Add `issue` and `plan` using the same structure. Configure only the optional fil
 | PR #3 records-only baseline | Merged into `main` on 10 December 2026. Includes the IT-managed object allowlist and read-only setting, plus per-user Salesforce access checks. |
 | Record reads | `sitetracker_list_records` and `sitetracker_get_record` require an IT-approved object and use the authenticated user's Salesforce visibility. They return ID and, when available, Name. Both accept up to 20 additional direct fields. List defaults to 10 rows and caps at 25. Project-specific tools use the same checks and are advertised when Project is configured. |
 | Authentication | Sandbox pilot uses a securely provisioned access token for one Salesforce user per process. The server verifies the expected sandbox and user before querying records. End-user sign-in, token lifecycle and launch isolation remain to be implemented. |
-| Site and Enhanced Activity reads | The generic tools can read these objects once their API names are verified and IT adds them to the CSV, subject to Salesforce access. Dedicated workflows and relationship handling are pending. |
+| Site and Enhanced Activity reads | PR #4 adds dedicated Site search, detail and direct related-record reads. Enhanced Activity can be configured as a related topic if the approved object has the required direct lookup. Sandbox schema verification is pending. |
 | Record updates | Deferred until the role-to-action policy, record and field permissions, allowed transitions, atomic enforcement and audit requirements have been agreed and tested. |
 
 ## First read slice
@@ -120,3 +145,4 @@ The setting gates both discovery and dispatch of operations classified by the se
 | 10 Dec 2026 | PR #3 merged into `main` at `bf0918f`. The next milestone is live sandbox verification of object, field and record access with distinct user permissions. |
 | 10 Dec 2026 | Defined the proposed first-release user questions for project details, risks, issues, plans and briefings. Sandbox schema mapping and implementation are pending. |
 | 10 Dec 2026 | Implemented Project name/reference lookup and configurable project-scoped reads for risks, issues and plans. TypeScript build and all 20 offline tests passed. The org mappings and live sandbox behaviour remain unverified. |
+| 10 Dec 2026 | Extended PR #4 with Site search, Site detail and configurable Site topics. TypeScript build and all 22 offline tests passed. Real Site reference and related lookup mappings remain to be verified. |
