@@ -36,7 +36,8 @@ IT manages these files under `/etc/sitetracker-mcp/`. The directory and files mu
 | --- | --- |
 | `allowed-objects.csv` | Required. Comma-separated Salesforce object API names with no header. Missing or invalid configuration disables the tools. |
 | `project-questions.json` | Optional. Maps a Project or Site reference field and related topics to approved objects, direct lookup fields, summary fields and filters. Use verified sandbox API names. |
-| `read-only` | Optional. Defaults to `true`. IT controls the write guard through this file. The current build registers only reads. |
+| `read-only` | Optional. Defaults to `true`. IT can set it to `false` for the deployed instance after approving the user. |
+| `write-approved-users.csv` | IT-only approval list. Each row is one Salesforce organisation ID and user ID pair with no header. The pair must match the instance's configured IDs exactly. |
 
 Example allowlist for Project and Site lookups:
 
@@ -45,6 +46,10 @@ sitetracker__Project__c,sitetracker__Site__c
 ```
 
 Add every related object to the CSV before configuring its topic. Agents have no configuration override. The shipped MCP interface exposes record tools only. Apex, Flows, metadata administration, arbitrary SOQL and generic writes are out of scope. Multi-hop and multi-site queries are also outside the current slice. [Configuration examples and handover](docs/Sitetracker_MCP_Handover.md)
+
+### Read-only setup and IT approval
+
+Leave `read-only` absent or set it to `true` for normal setup. To authorise a future write-capable instance, IT must add the exact `SITETRACKER_ORG_ID,SITETRACKER_USER_ID` pair to `write-approved-users.csv`, set `read-only` to `false` and restart the server. A missing, invalid or non-matching approval keeps the instance effectively read-only. To revoke approval, remove the pair or restore `read-only` to `true`, then restart. The running pilot exposes read tools only. A future write operation will also need to verify the signed-in Salesforce user and pass the relevant permission and assignment checks.
 
 ## Build and run the sandbox pilot
 

@@ -9,7 +9,6 @@ import { loadPolicy, read, resultText, tools, validateRequest, type Policy } fro
 // Runtime credentials and policy are provided by the operator, not the MCP client.
 // No dotenv loading: a stray local .env must not choose the organisation.
 let policy: Policy | undefined;
-const readOnly = loadAdminReadOnly();
 const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
   if (!accessToken || /\s/.test(accessToken)) throw new Error();
@@ -24,6 +23,7 @@ let active = false;
 const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied or unavailable.' }], isError: true });
 
 const configuredPolicy = policy;
+const readOnly = configuredPolicy ? loadAdminReadOnly(configuredPolicy) : true;
 const enabledTools = configuredPolicy ? tools.filter(tool =>
   toolAllowed(readOnly, tool.access) &&
   (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase())) &&

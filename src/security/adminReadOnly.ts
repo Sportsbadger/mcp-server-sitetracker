@@ -1,17 +1,33 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 
 const directory = '/etc/sitetracker-mcp';
+type Identity = { orgId: string; userId: string };
+type AdminFile = 'read-only' | 'allowed-objects.csv' | 'project-questions.json' | 'write-approved-users.csv';
+const orgIdPattern = /^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+const userIdPattern = /^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
 
-/** Only an explicit false from protected IT configuration can disable the write lock. */
-export function readOnlyFromValue(value: string): boolean {
-  return value.trim() !== 'false';
+/** Both IT's explicit switch and approval for the configured identity are required. */
+export function effectiveReadOnly(value: string | undefined, approvals: string | undefined, expected: Identity): boolean {
+  if (value?.trim() !== 'false' || !approvals?.trim()) return true;
+  let approved = false;
+  for (const line of approvals.trim().split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const [orgId, userId, ...extra] = line.split(',').map(cell => cell.trim());
+    if (extra.length || !orgId || !userId || !orgIdPattern.test(orgId) || !userIdPattern.test(userId)) {
+      return true;
+    }
+    if (orgId === expected.orgId && userId === expected.userId) approved = true;
+  }
+  return !approved;
 }
 
-export function loadAdminReadOnly(): boolean {
-  return readOnlyFromValue(loadAdminConfig('read-only', 15) ?? '');
+export function loadAdminReadOnly(expected: Identity): boolean {
+  const value = loadAdminConfig('read-only', 15);
+  if (value?.trim() !== 'false') return true;
+  return effectiveReadOnly(value, loadAdminConfig('write-approved-users.csv', 16 * 1024), expected);
 }
 
-export function loadAdminConfig(name: 'read-only' | 'allowed-objects.csv' | 'project-questions.json', maxBytes: number): string | undefined {
+export function loadAdminConfig(name: AdminFile, maxBytes: number): string | undefined {
   try {
     const parent = lstatSync(directory);
     if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o022) !== 0) return;

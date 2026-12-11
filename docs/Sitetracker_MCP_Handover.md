@@ -1,6 +1,6 @@
 # Sitetracker MCP handover
 
-Updated 10 December 2026. This is the running handover for the end-user product. Add a dated entry when scope, implementation, verification or deployment changes.
+Updated 11 December 2026. This is the running handover for the end-user product. Add a dated entry when scope, implementation, verification or deployment changes.
 
 ## Resume here
 
@@ -118,11 +118,11 @@ Use Node 22, `npm ci --ignore-scripts`, `npm run build` and `npm test` for offli
 
 ## IT-managed read-only setting
 
-The server reads `/etc/sitetracker-mcp/read-only` once at startup. The default is `true`. Missing, unreadable, unsafe or invalid configuration also keeps the write lock engaged. Only the exact value `false`, allowing surrounding whitespace, disables it. The file and its containing directory must be owned by root in the server environment and writable only by the owner. The server rejects symlinks for both the file and its containing directory.
+The server reads `/etc/sitetracker-mcp/read-only` once at startup. The default is `true`. To disable the write lock, IT must set the value to `false` and approve the specific Salesforce organisation and user in `/etc/sitetracker-mcp/write-approved-users.csv`. Each approval row has the exact configured organisation ID and user ID separated by a comma, with no header. Use the same ID length and spelling as the instance configuration. Missing, unreadable, unsafe or invalid files and non-matching approvals leave the write lock engaged. These files and their containing directory must be owned by root. The server rejects symlinks and group or world writes.
 
 IT should mount the protected directory read-only and restart the server to apply a change. Keep the launch configuration, credentials and container controls under IT ownership. Run the server as an unprivileged account and give agent processes no shell or container access capable of editing or replacing the managed deployment. The server provides no MCP operation, request option or environment-variable override for this setting.
 
-The setting gates both discovery and dispatch of operations classified by the server as writes. The current registry contains only record reads. Setting it to `false` therefore exposes no additional tools today. Any future update operation still needs explicit registration and the verified role, record and field checks in this handover.
+The effective setting gates both discovery and dispatch of operations classified by the server as writes. To revoke approval, remove the matching row or restore `read-only` to `true` and restart. The current registry contains only reads. Any future update must verify the active Salesforce identity against the approved instance identity at execution time and pass the role, record and field checks in this handover.
 
 ## Next development decisions
 
@@ -146,3 +146,4 @@ The setting gates both discovery and dispatch of operations classified by the se
 | 10 Dec 2026 | Defined the proposed first-release user questions for project details, risks, issues, plans and briefings. Sandbox schema mapping and implementation are pending. |
 | 10 Dec 2026 | Implemented Project name/reference lookup and configurable project-scoped reads for risks, issues and plans. TypeScript build and all 20 offline tests passed. The org mappings and live sandbox behaviour remain unverified. |
 | 10 Dec 2026 | Extended PR #4 with Site search, Site detail and configurable Site topics. TypeScript build and all 22 offline tests passed. Real Site reference and related lookup mappings remain to be verified. |
+| 11 Dec 2026 | Documented the setup default and added IT approval for an exact Salesforce organisation and user pair before the effective read-only lock can be disabled. |
