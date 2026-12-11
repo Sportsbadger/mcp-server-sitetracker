@@ -21,10 +21,10 @@ export function effectiveReadOnly(value: string | undefined, approvals: string |
   return !approved;
 }
 
-export function loadAdminReadOnly(expected: Identity): boolean {
-  const value = loadAdminConfig('read-only', 15);
+export function loadAdminReadOnly(expected: Identity, readConfig = loadAdminConfig): boolean {
+  const value = readConfig('read-only', 15);
   if (value?.trim() !== 'false') return true;
-  return effectiveReadOnly(value, loadAdminConfig('write-approved-users.csv', 16 * 1024), expected);
+  return effectiveReadOnly(value, readConfig('write-approved-users.csv', 16 * 1024), expected);
 }
 
 export function loadAdminConfig(name: AdminFile, maxBytes: number): string | undefined {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveReadOnly, toolAllowed } from '../dist/security/adminReadOnly.js';
+import { effectiveReadOnly, loadAdminReadOnly, toolAllowed } from '../dist/security/adminReadOnly.js';
 import { loadPolicy, validateRequest, read, resultText, tools } from '../dist/security/readOnly.js';
 
 const origin = 'https://example--test.sandbox.my.salesforce.com';
@@ -41,6 +41,22 @@ test('switching off read-only requires a valid IT approval for this exact organi
     assert.equal(toolAllowed(effectiveReadOnly('false', approvals, policy), 'write'), false);
   }
   assert.equal(toolAllowed(effectiveReadOnly('false\n', `${otherOrg},${otherUser}\r\n${approved}\r\n`, policy), 'write'), true);
+});
+
+test('a running deployment picks up IT approval and revocation without reloading the user policy', () => {
+  const files = new Map();
+  const readConfig = name => files.get(name);
+  const mayWrite = () => toolAllowed(loadAdminReadOnly(policy, readConfig), 'write');
+  assert.equal(mayWrite(), false);
+  files.set('read-only', 'false');
+  assert.equal(mayWrite(), false);
+  files.set('write-approved-users.csv', `${orgId},${userId}`);
+  assert.equal(mayWrite(), true);
+  files.delete('write-approved-users.csv');
+  assert.equal(mayWrite(), false);
+  files.set('write-approved-users.csv', `${orgId},${userId}`);
+  files.set('read-only', 'true');
+  assert.equal(mayWrite(), false);
 });
 
 function fixture({
