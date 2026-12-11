@@ -4,13 +4,13 @@ Updated 11 December 2026. This is the running handover for the end-user product.
 
 ## Resume here
 
-Repository: `Sportsbadger/mcp-server-sitetracker`. Start from `main`, which includes the merged [PR #3](https://github.com/Sportsbadger/mcp-server-sitetracker/pull/3) at `bf0918f675f35f8d412fdce5cf0e278cfcf43d6f`. The TypeScript build and all 16 offline tests passed on the PR branch. Live Salesforce sandbox and Docker deployment verification are pending.
+Repository: `Sportsbadger/mcp-server-sitetracker`. Start from `main`, which includes [PR #4](https://github.com/Sportsbadger/mcp-server-sitetracker/pull/4) for Project and Site questions and [PR #5](https://github.com/Sportsbadger/mcp-server-sitetracker/pull/5) at `8a5af55604377651371f3d5bf16af3c59d0c5924` for live, IT-managed write approvals. The TypeScript build and all 24 offline tests passed on the PR #5 branch. The pilot exposes read tools only.
 
-The next milestone is to verify the merged build with authorised, non-admin sandbox users who have different Salesforce access. Check that an unlisted object is denied even when the user can read it in Salesforce, a listed object is denied when the user lacks object read access, and a listed object returns only the records and fields the user can read. Also verify that missing or invalid allowlist configuration disables the record tools. The pilot uses one operator-provisioned user token per server process. Interactive sign-in and token lifecycle remain open.
+The next milestone is to verify the merged build with authorised, non-admin sandbox users who have different Salesforce access. Check that an unlisted object is denied even when the user can read it in Salesforce, a listed object is denied when the user lacks object read access, and a listed object returns only the records and fields the user can read. Also verify that missing or invalid allowlist configuration disables the record tools. The pilot uses one operator-provisioned user token per server process. Interactive sign-in and token lifecycle remain open. In parallel, verify central policy delivery on a managed test device and confirm configuration changes are picked up without restarting the container. Live sandbox and Docker rollout remain pending.
 
 Suggested prompt for a new chat:
 
-> Continue the Sitetracker MCP project. Read `docs/Sitetracker_MCP_Handover.md` from the latest `main` in `Sportsbadger/mcp-server-sitetracker`. PR #3 is merged. Pick up the sandbox verification milestone and keep the progress log current.
+> Continue the Sitetracker MCP project. Read `docs/Sitetracker_MCP_Handover.md` from the latest `main` in `Sportsbadger/mcp-server-sitetracker`. PRs #4 and #5 are merged. Pick up the sandbox and managed-device verification milestones and keep the progress log current.
 
 ## Product scope
 
@@ -148,3 +148,4 @@ The server rereads these files on write-tool discovery and dispatch. To revoke a
 | 10 Dec 2026 | Extended PR #4 with Site search, Site detail and configurable Site topics. TypeScript build and all 22 offline tests passed. Real Site reference and related lookup mappings remain to be verified. |
 | 11 Dec 2026 | Documented the setup default and added IT approval for an exact Salesforce organisation and user pair before the effective read-only lock can be disabled. |
 | 11 Dec 2026 | Made IT-managed write approval and read-only mode live. Central policy delivery can grant or revoke approval without restarting the MCP server. |
+| 11 Dec 2026 | PR #5 merged into `main` at `8a5af55`. All 24 offline tests passed on the PR branch. Live sandbox and managed-device verification remain pending. |
