@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readOnlyFromValue, toolAllowed } from '../dist/security/adminReadOnly.js';
+import { effectiveReadOnly, loadAdminReadOnly, toolAllowed } from '../dist/security/adminReadOnly.js';
 import { loadPolicy, validateRequest, read, resultText, tools } from '../dist/security/readOnly.js';
 
 const origin = 'https://example--test.sandbox.my.salesforce.com';
@@ -22,16 +22,41 @@ const validate = (name, args) => validateRequest(name, args, policy);
 const list = args => validate('sitetracker_list_projects', args);
 const detail = () => validate('sitetracker_get_project', { projectId });
 
-test('the IT write lock defaults to true and only explicit false permits a registered write', () => {
-  for (const content of ['', 'true', 'False', '0', 'bad setting', 'false\ntrue']) {
-    const readOnly = readOnlyFromValue(content);
+test('the IT write lock defaults to true even for an approved user', () => {
+  for (const content of [undefined, '', 'true', 'False', '0', 'bad setting', 'false\ntrue']) {
+    const readOnly = effectiveReadOnly(content, `${orgId},${userId}`, policy);
     assert.equal(readOnly, true);
     assert.equal(toolAllowed(readOnly, 'read'), true);
     assert.equal(toolAllowed(readOnly, 'write'), false);
   }
-  assert.equal(readOnlyFromValue('false\n'), false);
-  assert.equal(toolAllowed(false, 'write'), true);
   assert.ok(tools.every(tool => tool.access === 'read'));
+});
+
+test('switching off read-only requires a valid IT approval for this exact organisation and user', () => {
+  const otherOrg = '00D000000000002';
+  const otherUser = '005000000000002';
+  const approved = `${orgId},${userId}`;
+  for (const approvals of [undefined, '', `${orgId},${otherUser}`, `${otherOrg},${userId}`,
+    `${orgId},${otherUser}\n${otherOrg},${userId}`, `${approved}\nmalformed`, `${approved},true`]) {
+    assert.equal(toolAllowed(effectiveReadOnly('false', approvals, policy), 'write'), false);
+  }
+  assert.equal(toolAllowed(effectiveReadOnly('false\n', `${otherOrg},${otherUser}\r\n${approved}\r\n`, policy), 'write'), true);
+});
+
+test('a running deployment picks up IT approval and revocation without reloading the user policy', () => {
+  const files = new Map();
+  const readConfig = name => files.get(name);
+  const mayWrite = () => toolAllowed(loadAdminReadOnly(policy, readConfig), 'write');
+  assert.equal(mayWrite(), false);
+  files.set('read-only', 'false');
+  assert.equal(mayWrite(), false);
+  files.set('write-approved-users.csv', `${orgId},${userId}`);
+  assert.equal(mayWrite(), true);
+  files.delete('write-approved-users.csv');
+  assert.equal(mayWrite(), false);
+  files.set('write-approved-users.csv', `${orgId},${userId}`);
+  files.set('read-only', 'true');
+  assert.equal(mayWrite(), false);
 });
 
 function fixture({

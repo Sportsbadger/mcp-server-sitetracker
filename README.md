@@ -30,13 +30,14 @@ Tools are advertised according to the protected configuration. Lists default to 
 
 A read requires both **an IT-approved object** and **Salesforce access for the verified user**. The server uses that user's token for record queries, so Salesforce object permissions, field visibility and sharing apply. The pilot verifies the configured sandbox and expected user before reading records.
 
-IT manages these files under `/etc/sitetracker-mcp/`. The directory and files must be root-owned, readable to the server, and protected from group and world writes. Use regular files and a real directory. Mount the directory read-only and restart the server after changing it.
+IT manages these files under `/etc/sitetracker-mcp/`. The directory and files must be root-owned, readable to the server, and protected from group and world writes. Use regular files and a real directory. Mount the directory read-only. Changes to the object or question mappings require a restart. Write approval and read-only changes are picked up while the server runs.
 
 | File | Purpose |
 | --- | --- |
 | `allowed-objects.csv` | Required. Comma-separated Salesforce object API names with no header. Missing or invalid configuration disables the tools. |
 | `project-questions.json` | Optional. Maps a Project or Site reference field and related topics to approved objects, direct lookup fields, summary fields and filters. Use verified sandbox API names. |
-| `read-only` | Optional. Defaults to `true`. IT controls the write guard through this file. The current build registers only reads. |
+| `read-only` | Optional. Defaults to `true`. IT can set it to `false` for the deployed instance after approving the user. |
+| `write-approved-users.csv` | IT-only approval list. Each row is one Salesforce organisation ID and user ID pair with no header. The pair must match the instance's configured IDs exactly. |
 
 Example allowlist for Project and Site lookups:
 
@@ -45,6 +46,14 @@ sitetracker__Project__c,sitetracker__Site__c
 ```
 
 Add every related object to the CSV before configuring its topic. Agents have no configuration override. The shipped MCP interface exposes record tools only. Apex, Flows, metadata administration, arbitrary SOQL and generic writes are out of scope. Multi-hop and multi-site queries are also outside the current slice. [Configuration examples and handover](docs/Sitetracker_MCP_Handover.md)
+
+### Central IT control of read-only mode
+
+Use IT's endpoint management system to deploy the protected policy files to managed machines. Mount the entire policy directory into the container, so the running server sees files replaced by IT. Keep the directory itself in place and replace individual files atomically with the required ownership and permissions.
+
+Normal setup defaults to read-only. To approve a user centrally, deploy the exact `SITETRACKER_ORG_ID,SITETRACKER_USER_ID` pair in `write-approved-users.csv` and set `read-only` to `false`. To revoke a user, remove their pair. To lock all writes on a deployment, set `read-only` to `true`. The server rechecks the delivered policy on write-tool calls and when listing write tools. Changes apply without restarting once the device receives them. Clients that support MCP tool-list change notifications can refresh their displayed tools. If a machine is offline from endpoint management, delivery waits until it reconnects.
+
+A missing, invalid or non-matching approval keeps the instance read-only. The pilot exposes read tools only. Future writes also need verification of the signed-in Salesforce user and the relevant permission and assignment checks. IT must retain control of the deployment, policy directory and credentials on managed machines.
 
 ## Build and run the sandbox pilot
 

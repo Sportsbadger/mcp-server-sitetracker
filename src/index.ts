@@ -9,7 +9,6 @@ import { loadPolicy, read, resultText, tools, validateRequest, type Policy } fro
 // Runtime credentials and policy are provided by the operator, not the MCP client.
 // No dotenv loading: a stray local .env must not choose the organisation.
 let policy: Policy | undefined;
-const readOnly = loadAdminReadOnly();
 const accessToken = process.env.SALESFORCE_ACCESS_TOKEN ?? '';
 try {
   if (!accessToken || /\s/.test(accessToken)) throw new Error();
@@ -19,17 +18,16 @@ try {
   console.error('Sitetracker MCP: configuration invalid; no tools enabled.');
 }
 
-const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.2.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'sitetracker-mcp-read-only', version: '0.2.0' }, { capabilities: { tools: { listChanged: true } } });
 let active = false;
 const denied = () => ({ content: [{ type: 'text' as const, text: 'Request denied or unavailable.' }], isError: true });
 
 const configuredPolicy = policy;
-const enabledTools = configuredPolicy ? tools.filter(tool =>
-  toolAllowed(readOnly, tool.access) &&
+const configuredTools = configuredPolicy ? tools.filter(tool =>
   (!tool.requiredObject || configuredPolicy.allowedObjects.has(tool.requiredObject.toLowerCase())) &&
   (!tool.requiresTopics || (tool.requiresTopics === 'site' ? configuredPolicy.siteTopics : configuredPolicy.topics).size > 0)
 ) : [];
-const advertisedTools = enabledTools.map(({ access, requiredObject, requiresTopics, ...descriptor }) => {
+const advertisedTools = configuredTools.map(({ access, requiredObject, requiresTopics, ...descriptor }) => {
   if (!requiresTopics || !configuredPolicy) return descriptor;
   const topics = requiresTopics === 'site' ? configuredPolicy.siteTopics : configuredPolicy.topics;
   return {
@@ -40,9 +38,14 @@ const advertisedTools = enabledTools.map(({ access, requiredObject, requiresTopi
     },
   };
 });
-const enabledToolNames = new Set(enabledTools.map(tool => tool.name));
+const toolAccess = new Map(configuredTools.map(tool => [tool.name, tool.access]));
+const hasWriteTools = configuredTools.some(tool => !toolAllowed(true, tool.access));
+const currentReadOnly = () => !configuredPolicy || loadAdminReadOnly(configuredPolicy);
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: advertisedTools }));
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  const readOnly = !hasWriteTools || currentReadOnly();
+  return { tools: advertisedTools.filter((_, index) => toolAllowed(readOnly, configuredTools[index].access)) };
+});
 server.setRequestHandler(CallToolRequestSchema, async request => {
   const started = Date.now();
   const correlationId = randomUUID();
@@ -50,7 +53,10 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   let acquired = false;
   let outcome = 'denied';
   try {
-    if (!policy || active || !enabledToolNames.has(request.params.name)) return denied();
+    const access = toolAccess.get(request.params.name);
+    if (!policy || active || !access) return denied();
+    // A client's cached tool list is never an authorisation decision.
+    if (!toolAllowed(true, access) && !toolAllowed(currentReadOnly(), access)) return denied();
     const validated = validateRequest(request.params.name, request.params.arguments, policy);
     active = acquired = true;
     const value = await read(policy, validated, accessToken);
@@ -65,7 +71,19 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   }
 });
 
-server.connect(new StdioServerTransport()).catch(() => {
+server.connect(new StdioServerTransport()).then(() => {
+  if (!hasWriteTools) return;
+  let previous = currentReadOnly();
+  const watch = setInterval(() => {
+    const current = currentReadOnly();
+    if (current === previous) return;
+    previous = current;
+    void server.sendToolListChanged().catch(() => {
+      // Dispatch independently enforces the current policy even if notification fails.
+    });
+  }, 5_000).unref();
+  server.onclose = () => clearInterval(watch);
+}).catch(() => {
   console.error('Sitetracker MCP: server startup failed.');
   process.exitCode = 1;
 });
